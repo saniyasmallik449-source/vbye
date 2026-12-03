@@ -20,6 +20,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="h-full scroll-smooth antialiased">
+      <head>
+        <link
+          rel="preload"
+          as="image"
+          href="https://reel-ref-try-the-look.vercel.app/assets/model-1-640.webp"
+          fetchPriority="high"
+        />
+      </head>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <StoreProvider>
           <SiteHeader />

@@ -57,7 +57,7 @@ export function SiteHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border/70 bg-background/85 backdrop-blur-xl">
+    <header className="shopify-section-group-header-group sticky top-0 z-40 w-full border-b border-border/70 bg-background/85 backdrop-blur-xl">
       <div className="border-b border-border/50 bg-foreground px-4 py-1.5 text-center text-[11px] font-medium tracking-[0.18em] text-background uppercase">
         Complimentary express shipping over $150 · Autumn / Winter Edit
       </div>
@@ -122,6 +122,13 @@ export function SiteHeader() {
                     Explore
                   </p>
                   <div className="flex flex-col gap-1 text-sm">
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection("runway")}
+                      className="rounded-lg px-3 py-2 text-left text-foreground/80 hover:bg-muted"
+                    >
+                      Runway · Try the Look
+                    </button>
                     <button
                       type="button"
                       onClick={() => scrollToSection("trending")}
@@ -189,6 +196,13 @@ export function SiteHeader() {
             className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             Collections
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection("runway")}
+            className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Runway
           </button>
         </nav>
 
