@@ -1,11 +1,18 @@
 "use client";
 
 import * as React from "react";
-import type { CollectionId, Product, ProductCategory } from "@/data/products";
+import {
+  PRODUCTS,
+  type CollectionId,
+  type Product,
+  type ProductCategory,
+  type StyleCategory,
+} from "@/data/products";
 
 export interface CartItem {
   product: Product;
   size: string;
+  color: string;
   quantity: number;
 }
 
@@ -26,9 +33,25 @@ interface StoreContextValue {
     size?: string,
     quantity?: number,
     openDrawer?: boolean,
+    color?: string,
   ) => void;
-  removeFromCart: (productId: string, size: string) => void;
-  updateQuantity: (productId: string, size: string, quantity: number) => void;
+  addItemsToCart: (
+    entries: {
+      product: Product;
+      size?: string;
+      quantity?: number;
+      color?: string;
+    }[],
+    toastTitle?: string,
+    toastSubtitle?: string,
+  ) => void;
+  removeFromCart: (productId: string, size: string, color?: string) => void;
+  updateQuantity: (
+    productId: string,
+    size: string,
+    quantity: number,
+    color?: string,
+  ) => void;
   clearCart: () => void;
   wishlist: string[];
   toggleWishlist: (product: Product) => void;
@@ -38,10 +61,28 @@ interface StoreContextValue {
   checkoutOpen: boolean;
   setCheckoutOpen: (open: boolean) => void;
   expressCheckoutItem: CartItem | null;
-  startShopNow: (product: Product, size?: string) => void;
+  startShopNow: (
+    product: Product,
+    size?: string,
+    quantity?: number,
+    color?: string,
+  ) => void;
   startCartCheckout: () => void;
   activeCategory: ProductCategory | "All";
   setActiveCategory: (category: ProductCategory | "All") => void;
+  activeStyleCategory: StyleCategory;
+  setActiveStyleCategory: (style: StyleCategory) => void;
+  selectedRailOutfitId: string | null;
+  setSelectedRailOutfitId: (id: string | null) => void;
+  tryOnProduct: Product | null;
+  tryOnSize: string;
+  setTryOnSize: (size: string) => void;
+  tryOnColor: string;
+  setTryOnColor: (color: string) => void;
+  tryOnRunwayLookIndex: number;
+  setTryOnRunwayLookIndex: (index: number) => void;
+  triggerTryOn: (product: Product, size?: string, color?: string) => void;
+  clearTryOn: () => void;
   activeCollection: CollectionId | "all";
   setActiveCollection: (collection: CollectionId | "all") => void;
   searchQuery: string;
@@ -60,7 +101,17 @@ const StoreContext = React.createContext<StoreContextValue | null>(null);
 const CART_STORAGE_KEY = "maison-vael-cart-v1";
 const WISHLIST_STORAGE_KEY = "maison-vael-wishlist-v1";
 
-function createPersistedStore<T>(key: string, emptyValue: T) {
+function isActiveCatalogProductId(id?: string): boolean {
+  if (!id) return false;
+  if (id.startsWith("runway-")) return true;
+  return PRODUCTS.some((product) => product.id === id);
+}
+
+function createPersistedStore<T>(
+  key: string,
+  emptyValue: T,
+  sanitize?: (value: T) => T,
+) {
   let cache: T = emptyValue;
   let initialized = false;
   const listeners = new Set<() => void>();
@@ -71,7 +122,10 @@ function createPersistedStore<T>(key: string, emptyValue: T) {
       initialized = true;
       try {
         const raw = window.localStorage.getItem(key);
-        if (raw) cache = JSON.parse(raw) as T;
+        if (raw) {
+          const parsed = JSON.parse(raw) as T;
+          cache = sanitize ? sanitize(parsed) : parsed;
+        }
       } catch {
         cache = emptyValue;
       }
@@ -111,10 +165,18 @@ const EMPTY_WISHLIST: string[] = [];
 const cartStore = createPersistedStore<CartItem[]>(
   CART_STORAGE_KEY,
   EMPTY_CART,
+  (items) =>
+    Array.isArray(items)
+      ? items.filter((item) => isActiveCatalogProductId(item?.product?.id))
+      : EMPTY_CART,
 );
 const wishlistStore = createPersistedStore<string[]>(
   WISHLIST_STORAGE_KEY,
   EMPTY_WISHLIST,
+  (ids) =>
+    Array.isArray(ids)
+      ? ids.filter((id) => isActiveCatalogProductId(id))
+      : EMPTY_WISHLIST,
 );
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -140,6 +202,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [activeCategory, setActiveCategory] = React.useState<
     ProductCategory | "All"
   >("All");
+  const [activeStyleCategory, setActiveStyleCategory] =
+    React.useState<StyleCategory>("All");
+  const [selectedRailOutfitId, setSelectedRailOutfitId] = React.useState<
+    string | null
+  >(null);
+  const [tryOnProduct, setTryOnProduct] = React.useState<Product | null>(null);
+  const [tryOnSize, setTryOnSize] = React.useState<string>("M");
+  const [tryOnColor, setTryOnColor] = React.useState<string>("");
+  const [tryOnRunwayLookIndex, setTryOnRunwayLookIndex] =
+    React.useState<number>(0);
+
   const [activeCollection, setActiveCollection] = React.useState<
     CollectionId | "all"
   >("all");
@@ -164,48 +237,140 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       size?: string,
       quantity = 1,
       openDrawer = false,
+      color?: string,
     ) => {
       const chosenSize =
         size ?? product.sizes[Math.min(1, product.sizes.length - 1)] ?? "M";
+      const chosenColor = color ?? product.colorName;
       cartStore.write((prev) => {
         const existing = prev.find(
-          (item) => item.product.id === product.id && item.size === chosenSize,
+          (item) =>
+            item.product.id === product.id &&
+            item.size === chosenSize &&
+            (item.color ?? item.product.colorName) === chosenColor,
         );
         if (existing) {
           return prev.map((item) =>
-            item.product.id === product.id && item.size === chosenSize
-              ? { ...item, quantity: item.quantity + quantity }
+            item.product.id === product.id &&
+            item.size === chosenSize &&
+            (item.color ?? item.product.colorName) === chosenColor
+              ? { ...item, color: chosenColor, quantity: item.quantity + quantity }
               : item,
           );
         }
-        return [...prev, { product, size: chosenSize, quantity }];
+        return [
+          ...prev,
+          { product, size: chosenSize, color: chosenColor, quantity },
+        ];
       });
-      showToast("Added to bag", `${product.name} · Size ${chosenSize}`);
+      showToast(
+        "Added to bag",
+        `${product.name} · ${chosenColor} · Size ${chosenSize}`,
+      );
       if (openDrawer) setCartOpen(true);
     },
     [showToast],
   );
 
-  const removeFromCart = React.useCallback((productId: string, size: string) => {
-    cartStore.write((prev) =>
-      prev.filter(
-        (item) => !(item.product.id === productId && item.size === size),
-      ),
-    );
-  }, []);
+  const addItemsToCart = React.useCallback(
+    (
+      entries: {
+        product: Product;
+        size?: string;
+        quantity?: number;
+        color?: string;
+      }[],
+      toastTitle?: string,
+      toastSubtitle?: string,
+    ) => {
+      if (entries.length === 0) return;
+      cartStore.write((prev) => {
+        const next = [...prev];
+        for (const entry of entries) {
+          const chosenSize =
+            entry.size ??
+            entry.product.sizes[Math.min(1, entry.product.sizes.length - 1)] ??
+            "M";
+          const chosenColor = entry.color ?? entry.product.colorName;
+          const qty = Math.max(1, entry.quantity ?? 1);
+          const idx = next.findIndex(
+            (item) =>
+              item.product.id === entry.product.id &&
+              item.size === chosenSize &&
+              (item.color ?? item.product.colorName) === chosenColor,
+          );
+          if (idx >= 0) {
+            next[idx] = {
+              ...next[idx],
+              color: chosenColor,
+              quantity: Math.min(20, next[idx].quantity + qty),
+            };
+          } else {
+            next.push({
+              product: entry.product,
+              size: chosenSize,
+              color: chosenColor,
+              quantity: Math.min(20, qty),
+            });
+          }
+        }
+        return next;
+      });
+      if (entries.length === 1) {
+        const only = entries[0];
+        const chosenSize =
+          only.size ??
+          only.product.sizes[Math.min(1, only.product.sizes.length - 1)] ??
+          "M";
+        const chosenColor = only.color ?? only.product.colorName;
+        showToast(
+          toastTitle ?? "Added to bag",
+          toastSubtitle ??
+            `${only.product.name} · ${chosenColor} · Size ${chosenSize}`,
+        );
+      } else {
+        showToast(
+          toastTitle ?? "Look added to bag",
+          toastSubtitle ?? `${entries.length} pieces added to your shopping bag`,
+        );
+      }
+    },
+    [showToast],
+  );
+
+  const removeFromCart = React.useCallback(
+    (productId: string, size: string, color?: string) => {
+      cartStore.write((prev) =>
+        prev.filter((item) => {
+          const itemColor = item.color ?? item.product.colorName;
+          const matchColor = color === undefined || itemColor === color;
+          return !(
+            item.product.id === productId &&
+            item.size === size &&
+            matchColor
+          );
+        }),
+      );
+    },
+    [],
+  );
 
   const updateQuantity = React.useCallback(
-    (productId: string, size: string, quantity: number) => {
+    (productId: string, size: string, quantity: number, color?: string) => {
       if (quantity <= 0) {
-        removeFromCart(productId, size);
+        removeFromCart(productId, size, color);
         return;
       }
       cartStore.write((prev) =>
-        prev.map((item) =>
-          item.product.id === productId && item.size === size
+        prev.map((item) => {
+          const itemColor = item.color ?? item.product.colorName;
+          const matchColor = color === undefined || itemColor === color;
+          return item.product.id === productId &&
+            item.size === size &&
+            matchColor
             ? { ...item, quantity }
-            : item,
-        ),
+            : item;
+        }),
       );
     },
     [removeFromCart],
@@ -240,10 +405,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const startShopNow = React.useCallback(
-    (product: Product, size?: string) => {
+    (product: Product, size?: string, quantity = 1, color?: string) => {
       const chosenSize =
         size ?? product.sizes[Math.min(1, product.sizes.length - 1)] ?? "M";
-      setExpressCheckoutItem({ product, size: chosenSize, quantity: 1 });
+      const chosenColor = color ?? product.colorName;
+      setExpressCheckoutItem({
+        product,
+        size: chosenSize,
+        color: chosenColor,
+        quantity: Math.max(1, quantity),
+      });
       setSelectedProduct(null);
       setCheckoutOpen(true);
     },
@@ -254,6 +425,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setExpressCheckoutItem(null);
     setCartOpen(false);
     setCheckoutOpen(true);
+  }, []);
+
+  const triggerTryOn = React.useCallback(
+    (product: Product, size?: string, color?: string) => {
+      const chosenSize =
+        size ?? product.sizes[Math.min(1, product.sizes.length - 1)] ?? "M";
+      const chosenColor = color ?? product.colorName;
+      const lookIndex = product.recommendedRunwayLook ?? 0;
+      setTryOnProduct(product);
+      setTryOnSize(chosenSize);
+      setTryOnColor(chosenColor);
+      setTryOnRunwayLookIndex(lookIndex);
+      setSelectedRailOutfitId(product.id);
+      setSelectedProduct(null);
+      showToast(
+        "Try-On Runway Ready",
+        `${product.name} (${chosenColor} · ${chosenSize}) styled on runway`,
+      );
+      const runwayEl = document.getElementById("runway");
+      if (runwayEl) {
+        runwayEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [showToast],
+  );
+
+  const clearTryOn = React.useCallback(() => {
+    setTryOnProduct(null);
   }, []);
 
   const navigateToCatalog = React.useCallback(
@@ -293,6 +492,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       isCartOpen,
       setCartOpen,
       addToCart,
+      addItemsToCart,
       removeFromCart,
       updateQuantity,
       clearCart,
@@ -308,6 +508,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       startCartCheckout,
       activeCategory,
       setActiveCategory,
+      activeStyleCategory,
+      setActiveStyleCategory,
+      selectedRailOutfitId,
+      setSelectedRailOutfitId,
+      tryOnProduct,
+      tryOnSize,
+      setTryOnSize,
+      tryOnColor,
+      setTryOnColor,
+      tryOnRunwayLookIndex,
+      setTryOnRunwayLookIndex,
+      triggerTryOn,
+      clearTryOn,
       activeCollection,
       setActiveCollection,
       searchQuery,
@@ -322,6 +535,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       cartSubtotal,
       isCartOpen,
       addToCart,
+      addItemsToCart,
       removeFromCart,
       updateQuantity,
       clearCart,
@@ -335,6 +549,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       startShopNow,
       startCartCheckout,
       activeCategory,
+      activeStyleCategory,
+      selectedRailOutfitId,
+      tryOnProduct,
+      tryOnSize,
+      tryOnColor,
+      tryOnRunwayLookIndex,
+      triggerTryOn,
+      clearTryOn,
       activeCollection,
       searchQuery,
       navigateToCatalog,

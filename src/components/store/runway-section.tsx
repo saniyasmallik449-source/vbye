@@ -1,6 +1,17 @@
 "use client";
 
 import * as React from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  X,
+  Zap,
+} from "lucide-react";
 import "./runway.css";
 import {
   RUNWAY_CATALOG_JSON,
@@ -8,17 +19,57 @@ import {
   RUNWAY_PRODUCTS,
   RUNWAY_SECTION_ID,
 } from "@/data/runway-catalog";
-
-const BAG_STORAGE_KEY = "runway-styling-bag-v3";
-
-interface BagEntry {
-  id: number;
-  quantity: number;
-}
+import { formatPrice, PRODUCTS, type Product } from "@/data/products";
+import { useStore } from "@/context/store-context";
 
 interface CatalogVariantMatch {
   item: (typeof RUNWAY_CATALOG_JSON.items)[number];
   variant: (typeof RUNWAY_CATALOG_JSON.items)[number]["variants"][number];
+}
+
+const RUNWAY_COLOR_MAP: Record<string, { name: string; hex: string }> = {
+  "tatum-5-orbit-copy": { name: "Stone / Brown", hex: "#B5AFA8" },
+  tshirt: { name: "Noir / Pink", hex: "#171718" },
+  sweatshirt: { name: "Warm Sand", hex: "#D8D1C5" },
+  "tatum-5-orbit": { name: "White / Crimson", hex: "#EAE8E4" },
+  "hoodie-black": { name: "Noir Star", hex: "#141416" },
+  "sweatshirt-plus": { name: "Forest Green", hex: "#1E4433" },
+  hoodie: { name: "Heather Ash", hex: "#A8ACB2" },
+  "air-jordan-12-retro-copy": { name: "Black / White", hex: "#18181B" },
+};
+
+function toStoreProductFromRunway(
+  item: (typeof RUNWAY_CATALOG_JSON.items)[number],
+): Product {
+  const runwayMeta = RUNWAY_PRODUCTS[item.id];
+  const colorMeta = RUNWAY_COLOR_MAP[item.id] ?? {
+    name: "Runway Edition",
+    hex: "#151413",
+  };
+  const isShoe = runwayMeta?.optionLegend === "Shoe size";
+  return {
+    id: `runway-${item.id}`,
+    slug: `runway-${item.id}`,
+    name: item.name,
+    subtitle: runwayMeta?.vendor ?? item.type,
+    category: isShoe ? "Jackets" : "Tops",
+    styleCategories: isShoe ? ["Sportswear", "Casual"] : ["Casual", "Winter Wear"],
+    price: item.price,
+    tag: `$${item.price}`,
+    colorName: colorMeta.name,
+    colorHex: colorMeta.hex,
+    colors: [colorMeta],
+    sizes: item.sizes,
+    description: `${item.name} from the Maison Vael × Nike Runway Try-the-Look capsule.`,
+    details: [runwayMeta?.vendor ?? "Nike", "Runway Lookbook", "Verified Piece"],
+    fabricCare: "See garment care label · Complimentary atelier returns.",
+    image: item.image,
+    isTransparentCutout: true,
+    collectionId: "monolith",
+    badge: "Runway",
+    rating: 4.9,
+    reviewCount: 64,
+  };
 }
 
 const formatUsd = (amount: number) =>
@@ -37,40 +88,6 @@ const wrapMod = (n: number, m: number) => ((n % m) + m) % m;
 const prefersReduced = () =>
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function loadBag(): BagEntry[] {
-  try {
-    const raw = window.localStorage.getItem(BAG_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (entry): entry is BagEntry =>
-          entry &&
-          typeof entry.id === "number" &&
-          Number.isSafeInteger(entry.id) &&
-          typeof entry.quantity === "number" &&
-          Number.isSafeInteger(entry.quantity) &&
-          entry.quantity >= 1 &&
-          entry.quantity <= 20,
-      )
-      .slice(0, 50);
-  } catch {
-    return [];
-  }
-}
-
-function saveBag(entries: BagEntry[]) {
-  try {
-    window.localStorage.setItem(
-      BAG_STORAGE_KEY,
-      JSON.stringify(entries.slice(0, 50)),
-    );
-  } catch {
-    // Ignore storage errors
-  }
-}
 
 function getValidatedCatalog() {
   const data = RUNWAY_CATALOG_JSON;
@@ -876,6 +893,9 @@ function mountRunwaySection(section: HTMLElement): () => void {
       index = normalized;
 
       syncBodyAccessibility();
+      section.dispatchEvent(
+        new CustomEvent("runway:index-change", { detail: { index: normalized } }),
+      );
 
       if (!changed && !silent) {
         kick();
@@ -1648,7 +1668,16 @@ function mountRunwaySection(section: HTMLElement): () => void {
       }
     };
 
+    const onExternalGo = (e: Event) => {
+      const idx = Number((e as CustomEvent<{ index: number }>).detail?.index);
+      if (!Number.isFinite(idx)) return;
+      engaged = true;
+      play(false);
+      go(wrapMod(idx, n));
+    };
+
     // Bind events
+    section.addEventListener("runway:go", onExternalGo);
     section.addEventListener("click", onSectionClick);
     section.addEventListener("change", onOptionChange);
     section.addEventListener("keydown", onSectionKeyDown);
@@ -1688,6 +1717,7 @@ function mountRunwaySection(section: HTMLElement): () => void {
       visIO.disconnect();
       revealIO?.disconnect();
       stageRO.disconnect();
+      section.removeEventListener("runway:go", onExternalGo);
       section.removeEventListener("click", onSectionClick);
       section.removeEventListener("change", onOptionChange);
       section.removeEventListener("keydown", onSectionKeyDown);
@@ -1736,43 +1766,84 @@ function registerRunwayElement() {
 }
 
 export function TryTheLookRunway() {
-  const sectionRef = React.useRef<HTMLElement | null>(null);
-  const dialogRef = React.useRef<HTMLDialogElement | null>(null);
-  const statusTimerRef = React.useRef<number | null>(null);
+  const {
+    cartCount,
+    setCartOpen,
+    tryOnProduct,
+    tryOnSize,
+    setTryOnSize,
+    tryOnColor,
+    setTryOnColor,
+    tryOnRunwayLookIndex,
+    setTryOnRunwayLookIndex,
+    triggerTryOn,
+    clearTryOn,
+    addToCart,
+    addItemsToCart,
+    startShopNow,
+  } = useStore();
 
-  const [bag, setBag] = React.useState<BagEntry[]>([]);
-  const [bagOpen, setBagOpen] = React.useState(false);
-  const [statusText, setStatusText] = React.useState("");
-  const [statusOn, setStatusOn] = React.useState(false);
+  const sectionRef = React.useRef<HTMLElement | null>(null);
+  const [activeLookIdx, setActiveLookIdx] = React.useState(0);
+  const [tryOnQty, setTryOnQty] = React.useState(1);
+  const [overlayOnModel, setOverlayOnModel] = React.useState(true);
 
   const catalog = React.useMemo(() => getValidatedCatalog(), []);
 
-  // Register custom element & hydrate styling bag from localStorage
+  // Sync Runway ring when Try Me Out selects an outfit or look index
   React.useEffect(() => {
-    registerRunwayElement();
-    const raf = requestAnimationFrame(() => {
-      setBag(loadBag());
-    });
-    return () => cancelAnimationFrame(raf);
+    const el = sectionRef.current;
+    if (!el || !tryOnProduct) return;
+    el.dispatchEvent(
+      new CustomEvent("runway:go", { detail: { index: tryOnRunwayLookIndex } }),
+    );
+  }, [tryOnProduct, tryOnRunwayLookIndex]);
+
+  React.useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const onIndexChange = (e: Event) => {
+      const idx = (e as CustomEvent<{ index: number }>).detail?.index;
+      if (typeof idx === "number") {
+        setActiveLookIdx(idx);
+      }
+    };
+    el.addEventListener("runway:index-change", onIndexChange);
+    return () => el.removeEventListener("runway:index-change", onIndexChange);
   }, []);
 
-  const showToast = React.useCallback((message: string) => {
-    if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
-    setStatusText(message);
-    setStatusOn(true);
-    statusTimerRef.current = window.setTimeout(() => {
-      setStatusOn(false);
-    }, 2500);
-  }, []);
-
-  React.useEffect(
-    () => () => {
-      if (statusTimerRef.current) window.clearTimeout(statusTimerRef.current);
+  const cycleTryOnOutfit = React.useCallback(
+    (delta: number) => {
+      const pool = PRODUCTS;
+      const currentIdx = tryOnProduct
+        ? pool.findIndex((p) => p.id === tryOnProduct.id)
+        : -1;
+      const nextIdx =
+        currentIdx < 0
+          ? 0
+          : (currentIdx + delta + pool.length) % pool.length;
+      const nextProduct: Product = pool[nextIdx] ?? pool[0];
+      setTryOnQty(1);
+      triggerTryOn(nextProduct);
     },
-    [],
+    [tryOnProduct, triggerTryOn],
   );
 
-  // Listen to custom add-to-bag events from <runway-section>
+  const activeTryOnColors = React.useMemo(() => {
+    if (!tryOnProduct) return [];
+    return tryOnProduct.colors && tryOnProduct.colors.length > 0
+      ? tryOnProduct.colors
+      : [{ name: tryOnProduct.colorName, hex: tryOnProduct.colorHex }];
+  }, [tryOnProduct]);
+
+  const activeLookMeta = RUNWAY_LOOKS[activeLookIdx] ?? RUNWAY_LOOKS[0];
+
+  // Register <runway-section> custom element on client mount
+  React.useEffect(() => {
+    registerRunwayElement();
+  }, []);
+
+  // Route Runway "+ / Add to bag" and "Add full look to bag" into the unified shared Cart
   React.useEffect(() => {
     const el = sectionRef.current;
     if (!el) return;
@@ -1788,35 +1859,24 @@ export function TryTheLookRunway() {
       if (!detail) return;
 
       try {
-        for (const incoming of detail.items) {
+        const entries = detail.items.map((incoming) => {
           const found = catalog.byVariant.get(incoming.id);
           if (!found || !found.variant.a) {
             throw new Error("Please choose an available size.");
           }
-        }
-        setBag((prev) => {
-          const next = [...prev];
-          for (const incoming of detail.items) {
-            const idx = next.findIndex((b) => b.id === incoming.id);
-            if (idx >= 0) {
-              next[idx] = {
-                ...next[idx],
-                quantity: Math.min(20, next[idx].quantity + incoming.quantity),
-              };
-            } else if (next.length < 50) {
-              next.push({
-                id: incoming.id,
-                quantity: clamp(incoming.quantity, 1, 20),
-              });
-            }
-          }
-          saveBag(next);
-          return next;
+          const product = toStoreProductFromRunway(found.item);
+          const chosenSize = found.variant.o[0] || product.sizes[0] || "M";
+          return {
+            product,
+            size: chosenSize,
+            color: product.colorName,
+            quantity: clamp(incoming.quantity, 1, 20),
+          };
         });
-        showToast(
-          detail.items.length > 1
-            ? "Look saved to your styling bag"
-            : "Piece saved to your styling bag",
+
+        addItemsToCart(
+          entries,
+          entries.length > 1 ? "Runway look added to bag" : "Added to bag",
         );
         detail.resolve();
       } catch (err) {
@@ -1830,87 +1890,7 @@ export function TryTheLookRunway() {
 
     el.addEventListener("runway:add-to-bag", onRunwayAdd);
     return () => el.removeEventListener("runway:add-to-bag", onRunwayAdd);
-  }, [catalog, showToast]);
-
-  const totalBagCount = React.useMemo(
-    () => bag.reduce((sum, entry) => sum + entry.quantity, 0),
-    [bag],
-  );
-
-  const resolvedRows = React.useMemo(() => {
-    return bag
-      .map((entry) => {
-        const match = catalog.byVariant.get(entry.id);
-        if (!match) return null;
-        const urlObj = new URL(match.item.url);
-        if (urlObj.hostname !== "nike-makknzjs.myshopify.com") {
-          throw new Error("Unexpected product domain.");
-        }
-        return {
-          entry,
-          item: match.item,
-          size: match.variant.o[0] || "",
-        };
-      })
-      .filter((r): r is NonNullable<typeof r> => r !== null);
-  }, [bag, catalog]);
-
-  const referenceSubtotal = React.useMemo(
-    () =>
-      resolvedRows.reduce(
-        (sum, r) => sum + r.item.price * r.entry.quantity,
-        0,
-      ),
-    [resolvedRows],
-  );
-
-  const openBagDialog = () => {
-    setBagOpen(true);
-    const dlg = dialogRef.current;
-    if (dlg && !dlg.open) {
-      dlg.showModal();
-    }
-  };
-
-  const closeBagDialog = () => {
-    setBagOpen(false);
-    const dlg = dialogRef.current;
-    if (dlg?.open) {
-      dlg.close();
-    }
-  };
-
-  const removeEntry = (variantId: number) => {
-    setBag((prev) => {
-      const next = prev.filter((b) => b.id !== variantId);
-      saveBag(next);
-      return next;
-    });
-  };
-
-  const exportShortlist = () => {
-    if (resolvedRows.length === 0) return;
-    const parts = [
-      "RUNWAY — STYLING SHORTLIST",
-      "Reference prices; no order or payment has been placed.",
-      "",
-      ...resolvedRows.map(
-        (r) =>
-          `${r.item.name} · Size ${r.size} · Quantity ${r.entry.quantity}\n${r.item.url}`,
-      ),
-    ];
-    const blob = new Blob([parts.join("\n\n")], {
-      type: "text/plain;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "runway-outfit-shortlist.txt";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  }, [addItemsToCart, catalog]);
 
   const sectionStyle = {
     "--rw-c-stage": "#ffffff",
@@ -2005,8 +1985,8 @@ export function TryTheLookRunway() {
                     id="open-bag"
                     type="button"
                     className="rw__bag-btn"
-                    aria-label="Open styling bag"
-                    onClick={openBagDialog}
+                    aria-label="Open shopping bag"
+                    onClick={() => setCartOpen(true)}
                   >
                     <svg
                       width={22}
@@ -2019,8 +1999,8 @@ export function TryTheLookRunway() {
                     >
                       <path d="M4 8h16l1 16H3L4 8zM8 8V6a4 4 0 0 1 8 0v2" />
                     </svg>
-                    <span>Styling bag</span>
-                    <span data-cart-count>{totalBagCount}</span>
+                    <span>Shopping bag</span>
+                    <span data-cart-count>{cartCount}</span>
                   </button>
                 </div>
                 <span
@@ -2149,6 +2129,76 @@ export function TryTheLookRunway() {
                 </div>
 
                 <span className="rw__sweep" aria-hidden="true" />
+                {tryOnProduct && (
+                  <div
+                    key={tryOnProduct.id}
+                    className="pointer-events-none absolute inset-0 z-[1560] flex flex-col items-center justify-between p-4 sm:p-6"
+                  >
+                    {overlayOnModel && (
+                      <div className="mt-14 flex flex-col items-center animate-in fade-in zoom-in-95 duration-300 sm:mt-20">
+                        <div className="relative flex size-28 items-center justify-center rounded-2xl border border-foreground/15 bg-white/80 p-2 shadow-xl backdrop-blur-md sm:size-36">
+                          <img
+                            src={tryOnProduct.image}
+                            alt={tryOnProduct.name}
+                            className={`size-full ${
+                              tryOnProduct.isTransparentCutout
+                                ? "object-contain"
+                                : "rounded-xl object-cover"
+                            }`}
+                          />
+                          <span
+                            className="absolute -bottom-2 rounded-full border border-border bg-foreground px-2.5 py-0.5 text-[10px] font-medium tracking-wider text-background uppercase shadow-sm"
+                          >
+                            On Model · {activeLookMeta.numberLabel}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="pointer-events-auto mt-auto flex max-w-full items-center gap-2.5 rounded-full border border-border bg-background/92 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md">
+                      <Sparkles className="size-3.5 shrink-0" />
+                      <span className="max-w-44 truncate font-medium">
+                        Trying: {tryOnProduct.name}
+                      </span>
+                      <span className="text-muted-foreground tabular-nums">
+                        {formatPrice(tryOnProduct.price, tryOnProduct.currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setOverlayOnModel((v) => !v)}
+                        title="Toggle model garment preview"
+                        className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[10px] font-medium hover:bg-muted"
+                      >
+                        <Layers className="size-3" />
+                        {overlayOnModel ? "Hide" : "Show"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cycleTryOnOutfit(-1)}
+                        aria-label="Previous try-on outfit"
+                        className="rounded-full p-1 hover:bg-muted"
+                      >
+                        <ChevronLeft className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cycleTryOnOutfit(1)}
+                        aria-label="Next try-on outfit"
+                        className="rounded-full p-1 hover:bg-muted"
+                      >
+                        <ChevronRight className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearTryOn}
+                        aria-label="Close virtual try-on overlay"
+                        className="rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <span className="rw__cursor" data-rw-cursor="" aria-hidden="true">
                   <span className="rw__cursor-in">
                     <span className="rw__cursor-label rw__cursor-drag">Drag</span>
@@ -2303,6 +2353,167 @@ export function TryTheLookRunway() {
                   <span className="rw__label" data-rw-pieces="">
                     3 pieces
                   </span>
+                </div>
+
+                {/* Connected Virtual Try-On & Outfit Switcher */}
+                <div className="mx-5 mb-2 rounded-xl border border-border/80 bg-muted/30 p-3 text-xs sm:mx-8">
+                  {tryOnProduct ? (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <img
+                          src={tryOnProduct.image}
+                          alt={tryOnProduct.name}
+                          className="size-11 shrink-0 rounded-lg border border-border/60 bg-background object-contain p-1"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                            Try-On Active · Look {activeLookMeta.numberLabel}
+                          </p>
+                          <p className="truncate text-xs font-semibold">
+                            {tryOnProduct.name} ·{" "}
+                            {formatPrice(tryOnProduct.price, tryOnProduct.currency)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => cycleTryOnOutfit(-1)}
+                            aria-label="Previous outfit"
+                            className="inline-flex size-6 items-center justify-center rounded-full border border-border bg-background hover:bg-muted"
+                          >
+                            <ChevronLeft className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => cycleTryOnOutfit(1)}
+                            aria-label="Next outfit"
+                            className="inline-flex size-6 items-center justify-center rounded-full border border-border bg-background hover:bg-muted"
+                          >
+                            <ChevronRight className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={clearTryOn}
+                            aria-label="Clear try-on"
+                            className="inline-flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground hover:text-foreground"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {tryOnProduct.sizes.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setTryOnSize(s)}
+                            className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                              tryOnSize === s
+                                ? "border-foreground bg-foreground text-background"
+                                : "border-border bg-background text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                        <span className="mx-1 text-border">|</span>
+                        {activeTryOnColors.map((c) => (
+                          <button
+                            key={c.name}
+                            type="button"
+                            onClick={() => setTryOnColor(c.name)}
+                            aria-label={`Color ${c.name}`}
+                            title={c.name}
+                            className={`inline-flex size-4 items-center justify-center rounded-full border transition-transform ${
+                              tryOnColor === c.name
+                                ? "scale-110 border-foreground ring-1 ring-foreground"
+                                : "border-border"
+                            }`}
+                            style={{ backgroundColor: c.hex }}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="inline-flex items-center rounded-full border border-border bg-background">
+                          <button
+                            type="button"
+                            aria-label="Decrease try-on quantity"
+                            onClick={() => setTryOnQty((q) => Math.max(1, q - 1))}
+                            className="p-1 text-muted-foreground hover:text-foreground"
+                          >
+                            <Minus className="size-3" />
+                          </button>
+                          <span className="min-w-5 text-center text-[11px] font-medium tabular-nums">
+                            {tryOnQty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Increase try-on quantity"
+                            onClick={() => setTryOnQty((q) => q + 1)}
+                            className="p-1 text-muted-foreground hover:text-foreground"
+                          >
+                            <Plus className="size-3" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addToCart(
+                              tryOnProduct,
+                              tryOnSize,
+                              tryOnQty,
+                              false,
+                              tryOnColor,
+                            )
+                          }
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium hover:bg-muted"
+                        >
+                          <ShoppingBag className="size-3" />
+                          Add to Cart
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startShopNow(
+                              tryOnProduct,
+                              tryOnSize,
+                              tryOnQty,
+                              tryOnColor,
+                            )
+                          }
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-foreground px-2.5 py-1 text-[11px] font-medium text-background hover:opacity-90"
+                        >
+                          <Zap className="size-3" />
+                          Buy Now
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                          Virtual Try-On Studio
+                        </p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          Preview any Maison Vael piece directly on the runway model.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTryOnQty(1);
+                          setTryOnRunwayLookIndex(activeLookIdx);
+                          triggerTryOn(PRODUCTS[activeLookIdx] ?? PRODUCTS[0]);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-foreground px-3 py-1.5 text-[11px] font-medium text-background transition-opacity hover:opacity-90"
+                      >
+                        <Sparkles className="size-3" />
+                        Try Me Out
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {RUNWAY_LOOKS.map((look, lookIdx) => (
@@ -2590,95 +2801,6 @@ export function TryTheLookRunway() {
           </div>
         </div>,
       )}
-
-      {/* Styling Bag Dialog */}
-      <dialog
-        id="bag-dialog"
-        ref={dialogRef}
-        aria-hidden={!bagOpen}
-        onClose={() => setBagOpen(false)}
-        onClick={(e) => {
-          if (e.target === dialogRef.current) {
-            closeBagDialog();
-          }
-        }}
-      >
-        <div className="bag-heading">
-          <h2>Your styling bag</h2>
-          <button
-            id="close-bag"
-            type="button"
-            aria-label="Close styling bag"
-            onClick={closeBagDialog}
-          >
-            ×
-          </button>
-        </div>
-        <p className="bag-note">
-          A local outfit shortlist. No payment or order is collected here. Open
-          a piece on the original demo to continue.
-        </p>
-
-        <div id="bag-items">
-          {resolvedRows.length === 0 ? (
-            <p className="bag-note">
-              Your styling bag is empty. Choose a size beside a piece to save
-              it.
-            </p>
-          ) : (
-            resolvedRows.map(({ entry, item, size }) => (
-              <div key={entry.id} className="bag-row">
-                <img src={item.image} alt={item.name} />
-                <div>
-                  <h3>{item.name}</h3>
-                  <p>
-                    Size {size} · Quantity {entry.quantity} ·{" "}
-                    {formatUsd(item.price)}
-                  </p>
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    View original piece ↗
-                  </a>
-                </div>
-                <button
-                  type="button"
-                  className="bag-remove"
-                  aria-label={`Remove ${item.name}`}
-                  onClick={() => removeEntry(entry.id)}
-                >
-                  ×
-                </button>
-              </div>
-            ))
-          )}
-        </div>
-
-        <p id="bag-total">
-          {resolvedRows.length > 0
-            ? `Reference subtotal ${formatUsd(referenceSubtotal)}`
-            : ""}
-        </p>
-        <button
-          id="export-bag"
-          type="button"
-          disabled={resolvedRows.length === 0}
-          onClick={exportShortlist}
-        >
-          Download outfit shortlist
-        </button>
-      </dialog>
-
-      <div
-        id="bag-status"
-        role="status"
-        aria-live="polite"
-        className={statusOn ? "is-on" : undefined}
-      >
-        {statusText}
-      </div>
     </div>
   );
 }

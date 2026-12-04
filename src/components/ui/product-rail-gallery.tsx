@@ -52,6 +52,9 @@ export interface ClothingRailHeroProps extends React.ComponentProps<"section"> {
   hanger?: "wood" | "matte" | "none";
   labels?: ClothingRailHeroLabels;
   onOpenChange?: (index: number | null) => void;
+  onActiveChange?: (index: number | null) => void;
+  /** Optional interactive controls rendered cleanly under the heading and above the rail. */
+  headerSlot?: React.ReactNode;
   /** Optional custom actions rendered inside the garment detail dialog. */
   renderDetailActions?: (
     item: RailGarment,
@@ -540,6 +543,8 @@ export function ClothingRailHero({
   hanger = "wood",
   labels = DEFAULT_LABELS,
   onOpenChange,
+  onActiveChange,
+  headerSlot,
   renderDetailActions,
   className,
   ...rest
@@ -792,6 +797,10 @@ export function ClothingRailHero({
     return () => window.clearTimeout(timer);
   }, [playing, reduced, openIndex, count, interval, size.width, choose, active]);
 
+  React.useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
+
   const open = React.useCallback((index: number) => {
     stop();
     setActive(index);
@@ -936,10 +945,11 @@ export function ClothingRailHero({
     >
       <Defs uid={uid} />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={{ background: "radial-gradient(120% 70% at 18% 0%, color-mix(in oklab, var(--color-foreground) 7%, transparent), transparent 62%), linear-gradient(to bottom, transparent 55%, color-mix(in oklab, var(--color-foreground) 5%, transparent))" }} />
-      {(eyebrow || heading) && (
+      {(eyebrow || heading || headerSlot) && (
         <header className="relative z-10 flex flex-col items-center gap-2 px-6 pt-8 text-center">
           {eyebrow && <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-muted-foreground">{eyebrow}</p>}
           {heading && <h2 className="text-balance text-2xl font-medium tracking-tight sm:text-3xl">{heading}</h2>}
+          {headerSlot}
         </header>
       )}
 
@@ -974,8 +984,9 @@ export function ClothingRailHero({
           const color = item.color ?? "var(--color-muted-foreground)";
           const trim = item.trim ?? mix(color, -0.12);
           const turned = active === i;
+          const itemHanger = item.image ? hanger : hanger === "none" ? "wood" : hanger;
           const mask = item.image ? `url("${item.image}")` : silhouetteMask(kind, "front");
-          const photoBox = hanger === "none" ? "inset-0" : "inset-x-0 bottom-0 top-[8%]";
+          const photoBox = itemHanger === "none" ? "inset-0" : "inset-x-0 bottom-0 top-[8%]";
           return (
             <button
               key={item.id}
@@ -998,17 +1009,17 @@ export function ClothingRailHero({
                 </span>
                 {(item.sideImage || !item.image) && (
                   <span ref={(node) => { sides.current[i] = node; }} data-face="side" className="absolute inset-0" style={{ transform: `perspective(${PERSPECTIVE}px) rotateY(0deg)` }}>
-                    <SideHanger uid={uid} material={hanger} />
-                    {item.sideImage ? <Photo src={item.sideImage} alt="" full={hanger === "none"} /> : <SideArt uid={uid} kind={kind} color={color} trim={trim} />}
+                    <SideHanger uid={uid} material={itemHanger} />
+                    {item.sideImage ? <Photo src={item.sideImage} alt="" full={itemHanger === "none"} /> : <SideArt uid={uid} kind={kind} color={color} trim={trim} />}
                   </span>
                 )}
                 <span ref={(node) => { turns.current[i] = node; }} data-turn className="absolute inset-0 rounded-lg [transform-style:preserve-3d]" style={{ transform: `perspective(${PERSPECTIVE}px) rotateY(${REST}deg)`, opacity: item.image && !item.sideImage ? 1 : 0 }}>
                   {(["front", "back"] as const).map((side) => (
                     <span key={side} data-face={side} className="absolute inset-0 [backface-visibility:hidden]" style={{ transform: side === "back" ? "rotateY(180deg)" : undefined, ["--garment-color" as string]: color, ["--garment-under" as string]: mix(color, -0.42) }}>
-                      <Hanger uid={uid} side={side} kind={item.image ? null : kind} material={hanger} />
+                      <Hanger uid={uid} side={side} kind={item.image ? null : kind} material={itemHanger} />
                       <span ref={side === "front" ? (node) => { drapes.current[i] = node; } : undefined} data-drape className="absolute inset-0 origin-top [transform:skewX(var(--drape,0deg))]" style={side === "back" ? { transform: "skewX(calc(var(--drape, 0deg) * -1))" } : undefined}>
                         {item.image
-                          ? <Photo src={(side === "back" ? item.backImage : undefined) ?? item.image} alt="" full={hanger === "none"} />
+                          ? <Photo src={(side === "back" ? item.backImage : undefined) ?? item.image} alt="" full={itemHanger === "none"} />
                           : <Fabric uid={uid} kind={kind} side={side} color={color} trim={trim} />}
                         <span ref={side === "front" ? (node) => { shades.current[i] = node; } : undefined} className={`pointer-events-none absolute bg-black ${item.image ? photoBox : "inset-0"}`} style={{ opacity: "var(--shade, 0.2)", WebkitMask: `${item.image ? `url("${(side === "back" ? item.backImage : undefined) ?? item.image}")` : silhouetteMask(kind, side)} top center / contain no-repeat`, mask: `${item.image ? `url("${(side === "back" ? item.backImage : undefined) ?? item.image}")` : silhouetteMask(kind, side)} top center / contain no-repeat` }} />
                       </span>
@@ -1197,14 +1208,17 @@ function Detail({ uid, item, index, total, hanger, labels, reduced, renderDetail
         onPointerCancel={() => { angle.current.dragging = false; turnTo(side); }}
       >
         <div ref={spinRef} className="absolute inset-0 [transform-style:preserve-3d]">
-          {(["front", "back"] as const).map((face) => (
-            <div key={face} className="absolute inset-0 [backface-visibility:hidden]" style={{ transform: face === "back" ? "rotateY(180deg)" : undefined, ["--garment-color" as string]: color, ["--garment-under" as string]: mix(color, -0.42) }}>
-              <Hanger uid={uid} side={face} kind={item.image ? null : kind} material={hanger} />
-              {item.image
-                ? <Photo src={(face === "back" ? item.backImage : undefined) ?? item.image} alt={face === "front" ? item.name : ""} full={hanger === "none"} />
-                : <Fabric uid={uid} kind={kind} side={face} color={color} trim={trim} />}
-            </div>
-          ))}
+          {(["front", "back"] as const).map((face) => {
+            const itemHanger = item.image ? hanger : hanger === "none" ? "wood" : hanger;
+            return (
+              <div key={face} className="absolute inset-0 [backface-visibility:hidden]" style={{ transform: face === "back" ? "rotateY(180deg)" : undefined, ["--garment-color" as string]: color, ["--garment-under" as string]: mix(color, -0.42) }}>
+                <Hanger uid={uid} side={face} kind={item.image ? null : kind} material={itemHanger} />
+                {item.image
+                  ? <Photo src={(face === "back" ? item.backImage : undefined) ?? item.image} alt={face === "front" ? item.name : ""} full={itemHanger === "none"} />
+                  : <Fabric uid={uid} kind={kind} side={face} color={color} trim={trim} />}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

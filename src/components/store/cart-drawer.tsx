@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { formatPrice, summarizeBagTotals } from "@/data/products";
 import { useStore } from "@/context/store-context";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -14,13 +15,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 
-const FREE_SHIPPING_THRESHOLD = 150;
-
 export function CartDrawer() {
   const {
     cart,
     cartCount,
-    cartSubtotal,
     isCartOpen,
     setCartOpen,
     removeFromCart,
@@ -30,11 +28,7 @@ export function CartDrawer() {
     openProduct,
   } = useStore();
 
-  const remainingForFreeShipping = Math.max(
-    0,
-    FREE_SHIPPING_THRESHOLD - cartSubtotal,
-  );
-  const progress = Math.min(100, (cartSubtotal / FREE_SHIPPING_THRESHOLD) * 100);
+  const summary = summarizeBagTotals(cart, "standard");
 
   return (
     <Sheet open={isCartOpen} onOpenChange={setCartOpen}>
@@ -59,14 +53,14 @@ export function CartDrawer() {
             )}
           </div>
           <SheetDescription className="text-xs text-muted-foreground">
-            {remainingForFreeShipping > 0
-              ? `Add $${remainingForFreeShipping} more for complimentary express shipping.`
+            {summary.remainingForFree > 0
+              ? `Add ${summary.remainingText} more for complimentary express shipping.`
               : "You have unlocked complimentary express shipping."}
           </SheetDescription>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-foreground transition-all duration-500"
-              style={{ width: `${progress}%` }}
+              style={{ width: `${summary.freeProgress}%` }}
             />
           </div>
         </SheetHeader>
@@ -95,91 +89,101 @@ export function CartDrawer() {
             </div>
           ) : (
             <ul className="space-y-4">
-              {cart.map((item) => (
-                <li
-                  key={`${item.product.id}-${item.size}`}
-                  className="flex gap-3.5 rounded-xl border border-border/70 bg-card p-3"
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCartOpen(false);
-                      openProduct(item.product);
-                    }}
-                    className="size-20 shrink-0 overflow-hidden rounded-lg bg-muted/40"
+              {cart.map((item) => {
+                const itemColor = item.color ?? item.product.colorName;
+                return (
+                  <li
+                    key={`${item.product.id}-${item.size}-${itemColor}`}
+                    className="flex gap-3.5 rounded-xl border border-border/70 bg-card p-3"
                   >
-                    <img
-                      src={item.product.image}
-                      alt={item.product.name}
-                      className={`size-full ${
-                        item.product.isTransparentCutout
-                          ? "object-contain p-1.5"
-                          : "object-cover"
-                      }`}
-                    />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCartOpen(false);
+                        openProduct(item.product);
+                      }}
+                      className="size-20 shrink-0 overflow-hidden rounded-lg bg-muted/40"
+                    >
+                      <img
+                        src={item.product.image}
+                        alt={item.product.name}
+                        className={`size-full ${
+                          item.product.isTransparentCutout
+                            ? "object-contain p-1.5"
+                            : "object-cover"
+                        }`}
+                      />
+                    </button>
 
-                  <div className="flex min-w-0 flex-1 flex-col justify-between">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">
-                          {item.product.name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Size {item.size} · {item.product.colorName}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${item.product.name}`}
-                        onClick={() => removeFromCart(item.product.id, item.size)}
-                        className="text-muted-foreground transition-colors hover:text-destructive"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2">
-                      <div className="inline-flex items-center rounded-full border border-border">
+                    <div className="flex min-w-0 flex-1 flex-col justify-between">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {item.product.name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Size {item.size} · {itemColor}
+                          </p>
+                        </div>
                         <button
                           type="button"
-                          aria-label="Decrease quantity"
+                          aria-label={`Remove ${item.product.name}`}
                           onClick={() =>
-                            updateQuantity(
-                              item.product.id,
-                              item.size,
-                              item.quantity - 1,
-                            )
+                            removeFromCart(item.product.id, item.size, itemColor)
                           }
-                          className="p-1.5 text-muted-foreground hover:text-foreground"
+                          className="text-muted-foreground transition-colors hover:text-destructive"
                         >
-                          <Minus className="size-3" />
+                          <Trash2 className="size-3.5" />
                         </button>
-                        <span className="min-w-6 text-center text-xs font-medium tabular-nums">
-                          {item.quantity}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2">
+                        <div className="inline-flex items-center rounded-full border border-border">
+                          <button
+                            type="button"
+                            aria-label="Decrease quantity"
+                            onClick={() =>
+                              updateQuantity(
+                                item.product.id,
+                                item.size,
+                                item.quantity - 1,
+                                itemColor,
+                              )
+                            }
+                            className="p-1.5 text-muted-foreground hover:text-foreground"
+                          >
+                            <Minus className="size-3" />
+                          </button>
+                          <span className="min-w-6 text-center text-xs font-medium tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Increase quantity"
+                            onClick={() =>
+                              updateQuantity(
+                                item.product.id,
+                                item.size,
+                                item.quantity + 1,
+                                itemColor,
+                              )
+                            }
+                            className="p-1.5 text-muted-foreground hover:text-foreground"
+                          >
+                            <Plus className="size-3" />
+                          </button>
+                        </div>
+                        <span className="text-sm font-semibold tabular-nums">
+                          {formatPrice(
+                            item.product.price * item.quantity,
+                            item.product.currency,
+                          )}
                         </span>
-                        <button
-                          type="button"
-                          aria-label="Increase quantity"
-                          onClick={() =>
-                            updateQuantity(
-                              item.product.id,
-                              item.size,
-                              item.quantity + 1,
-                            )
-                          }
-                          className="p-1.5 text-muted-foreground hover:text-foreground"
-                        >
-                          <Plus className="size-3" />
-                        </button>
                       </div>
-                      <span className="text-sm font-semibold tabular-nums">
-                        ${item.product.price * item.quantity}
-                      </span>
                     </div>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -189,20 +193,18 @@ export function CartDrawer() {
             <div className="w-full space-y-2 text-sm">
               <div className="flex justify-between text-muted-foreground">
                 <span>Subtotal</span>
-                <span className="tabular-nums">${cartSubtotal}</span>
+                <span className="tabular-nums">{summary.subtotalText}</span>
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Shipping</span>
                 <span>
-                  {remainingForFreeShipping === 0 ? "Complimentary" : "$15"}
+                  {summary.isFreeStandard ? "Complimentary" : summary.shippingText}
                 </span>
               </div>
               <Separator />
               <div className="flex justify-between text-base font-semibold">
                 <span>Estimated Total</span>
-                <span className="tabular-nums">
-                  ${cartSubtotal + (remainingForFreeShipping === 0 ? 0 : 15)}
-                </span>
+                <span className="tabular-nums">{summary.totalText}</span>
               </div>
             </div>
 
@@ -212,7 +214,7 @@ export function CartDrawer() {
               onClick={startCartCheckout}
               className="mt-2 w-full rounded-full"
             >
-              Shop Now · Checkout
+              Proceed to Checkout · Buy Now
               <ArrowRight className="size-4" />
             </Button>
           </SheetFooter>

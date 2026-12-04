@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Eye, Heart, ShoppingBag, Star, Zap } from "lucide-react";
-import type { Product } from "@/data/products";
+import { Eye, Heart, Minus, Plus, ShoppingBag, Sparkles, Star, Zap } from "lucide-react";
+import { formatPrice, getDiscountPercent, type Product } from "@/data/products";
 import { useStore } from "@/context/store-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,15 +16,28 @@ export function ProductCard({ product }: ProductCardProps) {
     addToCart,
     openProduct,
     startShopNow,
+    triggerTryOn,
     wishlist,
     toggleWishlist,
   } = useStore();
+  const colorOptions = React.useMemo(
+    () =>
+      product.colors && product.colors.length > 0
+        ? product.colors
+        : [{ name: product.colorName, hex: product.colorHex }],
+    [product],
+  );
   const [selectedSize, setSelectedSize] = React.useState(
     product.sizes[Math.min(1, product.sizes.length - 1)] ?? product.sizes[0] ?? "M",
   );
+  const [selectedColor, setSelectedColor] = React.useState(
+    colorOptions[0]?.name ?? product.colorName,
+  );
+  const [quantity, setQuantity] = React.useState(1);
   const [hovered, setHovered] = React.useState(false);
 
   const isSaved = wishlist.includes(product.id);
+  const discountPct = getDiscountPercent(product);
   const displayImage =
     hovered && product.backImage ? product.backImage : product.image;
 
@@ -72,7 +85,9 @@ export function ProductCard({ product }: ProductCardProps) {
             )}
             {product.compareAtPrice && (
               <Badge className="bg-foreground text-[10px] font-medium tracking-wider text-background uppercase">
-                Save ${product.compareAtPrice - product.price}
+                {discountPct
+                  ? `${discountPct}% OFF`
+                  : `Save ${formatPrice(product.compareAtPrice - product.price, product.currency)}`}
               </Badge>
             )}
           </div>
@@ -89,21 +104,24 @@ export function ProductCard({ product }: ProductCardProps) {
           </button>
         </div>
 
-        {/* Quick View Floating Bar */}
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex translate-y-2 items-center justify-between gap-2 opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+        {/* Quick View & Try Me Out Floating Bar */}
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex translate-y-2 items-center justify-between gap-1.5 opacity-0 transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => triggerTryOn(product, selectedSize, selectedColor)}
+            className="pointer-events-auto inline-flex flex-1 items-center justify-center gap-1 rounded-full bg-foreground px-3 py-1.5 text-[11px] font-medium text-background shadow-sm transition-opacity hover:opacity-90"
+          >
+            <Sparkles className="size-3.5" />
+            Try Me Out
+          </button>
           <button
             type="button"
             onClick={() => openProduct(product)}
-            className="pointer-events-auto inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-border/70 bg-background/92 px-3 py-1.5 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-background"
+            className="pointer-events-auto inline-flex items-center justify-center gap-1 rounded-full border border-border/70 bg-background/92 px-3 py-1.5 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-background"
           >
             <Eye className="size-3.5" />
-            View Product
+            View
           </button>
-          {product.backImage && (
-            <span className="rounded-full bg-background/85 px-2.5 py-1 text-[10px] font-medium text-muted-foreground backdrop-blur-md">
-              {hovered ? "Back" : "Front"}
-            </span>
-          )}
         </div>
       </div>
 
@@ -111,8 +129,8 @@ export function ProductCard({ product }: ProductCardProps) {
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[11px] font-medium tracking-[0.16em] text-muted-foreground uppercase">
-              {product.category}
+            <p className="truncate text-[11px] font-medium tracking-[0.14em] text-muted-foreground uppercase">
+              {product.brand ?? "Vael Atelier"} · {product.category}
             </p>
             <h3 className="truncate text-sm font-medium tracking-tight text-card-foreground">
               <button
@@ -129,11 +147,11 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
           <div className="shrink-0 text-right">
             <p className="text-sm font-semibold tabular-nums">
-              ${product.price}
+              {formatPrice(product.price, product.currency)}
             </p>
             {product.compareAtPrice && (
               <p className="text-[11px] text-muted-foreground line-through tabular-nums">
-                ${product.compareAtPrice}
+                {formatPrice(product.compareAtPrice, product.currency)}
               </p>
             )}
           </div>
@@ -142,12 +160,24 @@ export function ProductCard({ product }: ProductCardProps) {
         {/* Color & Rating */}
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5">
-            <span
-              className="inline-block size-3 rounded-full border border-foreground/20"
-              style={{ backgroundColor: product.colorHex }}
-              aria-hidden="true"
-            />
-            <span>{product.colorName}</span>
+            <div className="flex items-center gap-1">
+              {colorOptions.map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => setSelectedColor(c.name)}
+                  aria-label={`Select color ${c.name}`}
+                  title={c.name}
+                  className={`inline-block size-3.5 rounded-full border transition-transform ${
+                    selectedColor === c.name
+                      ? "scale-110 border-foreground ring-1 ring-foreground"
+                      : "border-foreground/25 hover:scale-105"
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+            </div>
+            <span className="truncate">{selectedColor}</span>
           </div>
           <div className="flex items-center gap-1">
             <Star className="size-3 fill-foreground text-foreground" />
@@ -158,22 +188,46 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
         </div>
 
-        {/* Size Selector */}
-        <div className="flex flex-wrap items-center gap-1">
-          {product.sizes.map((size) => (
+        {/* Size & Quantity Selector */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {product.sizes.map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => setSelectedSize(size)}
+                className={`min-w-7 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  selectedSize === size
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                }`}
+              >
+                {size}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center rounded-full border border-border">
             <button
-              key={size}
               type="button"
-              onClick={() => setSelectedSize(size)}
-              className={`min-w-7 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                selectedSize === size
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-border bg-background text-muted-foreground hover:border-foreground/40 hover:text-foreground"
-              }`}
+              aria-label="Decrease quantity"
+              onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+              className="p-1 text-muted-foreground hover:text-foreground"
             >
-              {size}
+              <Minus className="size-2.5" />
             </button>
-          ))}
+            <span className="min-w-4 text-center text-[11px] font-medium tabular-nums">
+              {quantity}
+            </span>
+            <button
+              type="button"
+              aria-label="Increase quantity"
+              onClick={() => setQuantity((q) => q + 1)}
+              className="p-1 text-muted-foreground hover:text-foreground"
+            >
+              <Plus className="size-2.5" />
+            </button>
+          </div>
         </div>
 
         {/* Action Buttons */}
@@ -182,7 +236,9 @@ export function ProductCard({ product }: ProductCardProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => addToCart(product, selectedSize, 1)}
+            onClick={() =>
+              addToCart(product, selectedSize, quantity, false, selectedColor)
+            }
             className="w-full rounded-full text-xs"
           >
             <ShoppingBag className="size-3.5" />
@@ -192,11 +248,13 @@ export function ProductCard({ product }: ProductCardProps) {
             type="button"
             variant="default"
             size="sm"
-            onClick={() => startShopNow(product, selectedSize)}
+            onClick={() =>
+              startShopNow(product, selectedSize, quantity, selectedColor)
+            }
             className="w-full rounded-full text-xs"
           >
             <Zap className="size-3.5" />
-            Shop Now
+            Buy Now
           </Button>
         </div>
       </div>

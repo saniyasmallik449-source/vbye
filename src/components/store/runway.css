@@ -64,16 +64,19 @@ runway-section.rw {
   box-sizing: border-box;
 }
 
-:where(.rw, .rw-sheet-host) button {
-  font: inherit;
-  color: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
+@layer base {
+  .rw button,
+  .rw-sheet-host button {
+    font: inherit;
+    color: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
 
-:where(.rw) a {
-  color: inherit;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
+  .rw a {
+    color: inherit;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 :where(.rw) button:focus-visible,

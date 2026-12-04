@@ -13,8 +13,13 @@ import {
   CATEGORIES,
   CATEGORY_TILES,
   FEATURED_COLLECTIONS,
+  getCatalogFilterOptions,
+  MEN_SUBCATEGORIES,
   PRODUCTS,
+  WOMEN_SUBCATEGORIES,
   type ProductCategory,
+  type ProductDepartment,
+  type ProductSubCategory,
 } from "@/data/products";
 import { useStore } from "@/context/store-context";
 import { ProductCard } from "@/components/store/product-card";
@@ -23,12 +28,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 
-type SortMode = "featured" | "price-asc" | "price-desc" | "rating";
+type SortMode = "featured" | "newest" | "price-asc" | "price-desc" | "rating";
 
 export function StorefrontSections() {
   const {
     activeCategory,
     setActiveCategory,
+    activeStyleCategory,
+    setActiveStyleCategory,
     activeCollection,
     setActiveCollection,
     searchQuery,
@@ -38,8 +45,25 @@ export function StorefrontSections() {
 
   const [sortBy, setSortBy] = React.useState<SortMode>("featured");
   const [maxPrice, setMaxPrice] = React.useState<number>(450);
+  const [department, setDepartment] = React.useState<ProductDepartment | "All">(
+    "All",
+  );
+  const [subCategory, setSubCategory] = React.useState<
+    ProductSubCategory | "All"
+  >("All");
+  const [selectedSize, setSelectedSize] = React.useState<string>("All");
+  const [selectedColor, setSelectedColor] = React.useState<string>("All");
+  const [selectedBrand, setSelectedBrand] = React.useState<string>("All");
   const [newsletterEmail, setNewsletterEmail] = React.useState("");
   const [newsletterJoined, setNewsletterJoined] = React.useState(false);
+
+  const filterOptions = React.useMemo(() => getCatalogFilterOptions(), []);
+
+  const visibleSubCategories = React.useMemo(() => {
+    const base =
+      department === "Men" ? MEN_SUBCATEGORIES : WOMEN_SUBCATEGORIES;
+    return base.filter((sc) => (filterOptions.subCatCounts.get(sc) ?? 0) > 0);
+  }, [department, filterOptions]);
 
   const trendingProducts = React.useMemo(
     () => PRODUCTS.filter((p) => p.isTrending).slice(0, 4),
@@ -54,20 +78,54 @@ export function StorefrontSections() {
   const filteredProducts = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = PRODUCTS.filter((p) => {
+      if (department !== "All") {
+        const dept = p.department ?? "Unisex";
+        if (dept !== department && dept !== "Unisex") return false;
+      }
       if (activeCategory !== "All" && p.category !== activeCategory) {
+        return false;
+      }
+      if (subCategory !== "All" && p.subCategory !== subCategory) {
+        return false;
+      }
+      if (
+        activeStyleCategory !== "All" &&
+        !p.styleCategories.includes(activeStyleCategory)
+      ) {
         return false;
       }
       if (activeCollection !== "all" && p.collectionId !== activeCollection) {
         return false;
       }
-      if (p.price > maxPrice) {
+      if (selectedBrand !== "All" && (p.brand ?? "Vael Atelier") !== selectedBrand) {
+        return false;
+      }
+      if (selectedSize !== "All" && !p.sizes.includes(selectedSize)) {
+        return false;
+      }
+      if (selectedColor !== "All") {
+        const prodColors = p.colors?.length
+          ? p.colors.map((c) => c.name)
+          : [p.colorName];
+        if (!prodColors.includes(selectedColor)) return false;
+      }
+      const effectiveMaxPrice =
+        p.currency === "₹"
+          ? maxPrice >= 450
+            ? Infinity
+            : maxPrice * 10
+          : maxPrice;
+      if (p.price > effectiveMaxPrice) {
         return false;
       }
       if (q) {
         const haystack = [
           p.name,
+          p.brand ?? "Vael Atelier",
           p.subtitle,
           p.category,
+          p.subCategory ?? "",
+          ...p.styleCategories,
           p.colorName,
           p.description,
           ...p.details,
@@ -80,11 +138,27 @@ export function StorefrontSections() {
     });
 
     const sorted = [...list];
-    if (sortBy === "price-asc") sorted.sort((a, b) => a.price - b.price);
+    if (sortBy === "newest") {
+      sorted.sort(
+        (a, b) => Number(Boolean(b.isNewArrival)) - Number(Boolean(a.isNewArrival)),
+      );
+    } else if (sortBy === "price-asc") sorted.sort((a, b) => a.price - b.price);
     else if (sortBy === "price-desc") sorted.sort((a, b) => b.price - a.price);
     else if (sortBy === "rating") sorted.sort((a, b) => b.rating - a.rating);
     return sorted;
-  }, [activeCategory, activeCollection, maxPrice, searchQuery, sortBy]);
+  }, [
+    department,
+    activeCategory,
+    subCategory,
+    activeStyleCategory,
+    activeCollection,
+    selectedBrand,
+    selectedSize,
+    selectedColor,
+    maxPrice,
+    searchQuery,
+    sortBy,
+  ]);
 
   const activeCollectionObj = FEATURED_COLLECTIONS.find(
     (c) => c.id === activeCollection,
@@ -342,7 +416,7 @@ export function StorefrontSections() {
                 className="w-20 accent-foreground"
               />
               <span className="min-w-9 font-medium tabular-nums">
-                ${maxPrice}
+                {maxPrice >= 450 ? "All" : `$${maxPrice}`}
               </span>
             </label>
 
@@ -350,15 +424,132 @@ export function StorefrontSections() {
               aria-label="Sort products"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortMode)}
-              className="h-9 rounded-full border border-border bg-card px-3.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 rounded-full border border-border bg-card px-3.5 py-0 text-xs leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="featured">Sort: Featured</option>
+              <option value="newest">Sort: Newest Arrivals</option>
               <option value="price-asc">Price: Low to High</option>
               <option value="price-desc">Price: High to Low</option>
               <option value="rating">Top Rated</option>
             </select>
           </div>
         </div>
+
+        {/* Women's / Men's Collection + Size / Color / Brand Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/60 p-3">
+          <div
+            role="tablist"
+            aria-label="Collection department"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(["All", "Women", "Men"] as const).map((dept) => {
+              const active = department === dept;
+              return (
+                <button
+                  key={dept}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setDepartment(dept);
+                    setSubCategory("All");
+                  }}
+                  className={`rounded-full border px-3.5 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border bg-background text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                  }`}
+                >
+                  {dept === "All" ? "All Collections" : `${dept}'s`}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by brand"
+              value={selectedBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              className="h-8 rounded-full border border-border bg-background px-3 py-0 text-xs leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="All">Brand: All</option>
+              {filterOptions.brands.map((brand) => (
+                <option key={brand} value={brand}>
+                  {brand}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by size"
+              value={selectedSize}
+              onChange={(e) => setSelectedSize(e.target.value)}
+              className="h-8 rounded-full border border-border bg-background px-3 py-0 text-xs leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="All">Size: All</option>
+              {filterOptions.sizes.map((s) => (
+                <option key={s} value={s}>
+                  Size {s}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by colour"
+              value={selectedColor}
+              onChange={(e) => setSelectedColor(e.target.value)}
+              className="h-8 rounded-full border border-border bg-background px-3 py-0 text-xs leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="All">Colour: All</option>
+              {filterOptions.colors.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Subcategory Silhouette Pills */}
+        {visibleSubCategories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSubCategory("All")}
+              className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                subCategory === "All"
+                  ? "border-foreground bg-muted text-foreground"
+                  : "border-border/70 bg-background text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              All Trends
+            </button>
+            {visibleSubCategories.map((sc) => {
+              const active = subCategory === sc;
+              const scCount = filterOptions.subCatCounts.get(sc) ?? 0;
+              return (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setSubCategory(sc)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                    active
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border/70 bg-background text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+                  }`}
+                >
+                  <span>{sc}</span>
+                  <span
+                    className={`text-[10px] tabular-nums ${active ? "text-background/75" : "text-muted-foreground"}`}
+                  >
+                    {scCount}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Category Tabs & Active Collection Filter */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -400,6 +591,22 @@ export function StorefrontSections() {
           </div>
 
           <div className="flex items-center gap-2">
+            {activeStyleCategory !== "All" && (
+              <Badge
+                variant="secondary"
+                className="gap-1.5 rounded-full px-3 py-1 text-xs"
+              >
+                <span>Style: {activeStyleCategory}</span>
+                <button
+                  type="button"
+                  aria-label="Clear style filter"
+                  onClick={() => setActiveStyleCategory("All")}
+                  className="hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              </Badge>
+            )}
             {activeCollectionObj && (
               <Badge
                 variant="secondary"
@@ -436,7 +643,13 @@ export function StorefrontSections() {
               type="button"
               variant="outline"
               onClick={() => {
+                setDepartment("All");
+                setSubCategory("All");
+                setSelectedBrand("All");
+                setSelectedSize("All");
+                setSelectedColor("All");
                 setActiveCategory("All");
+                setActiveStyleCategory("All");
                 setActiveCollection("all");
                 setSearchQuery("");
                 setMaxPrice(450);
