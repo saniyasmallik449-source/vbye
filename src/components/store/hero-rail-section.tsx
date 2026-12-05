@@ -350,7 +350,7 @@ function SelectedProductShowcase({
   return (
     <div
       id="hanger-spotlight"
-      className="mx-auto w-full max-w-7xl px-4 pt-4 pb-16 sm:px-6 lg:px-8"
+      className="mx-auto w-full max-w-7xl scroll-mt-24 px-4 pt-14 pb-16 sm:px-6 lg:px-8"
     >
       {/* 1. Selected Product Full Display */}
       <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-[0_18px_50px_-34px_rgba(0,0,0,0.22)]">
@@ -1110,7 +1110,7 @@ export function HeroRailSection() {
   );
 
   return (
-    <div id="top" className="relative border-b border-border/60">
+    <div id="top" className="relative scroll-mt-28 pb-4">
       <div key={activeStyleCategory} className="animate-in fade-in duration-300">
         <ClothingRailHero
           items={railGarments}
@@ -1227,8 +1227,35 @@ export function HeroRailSection() {
           }
         />
       </div>
+    </div>
+  );
+}
 
-      {/* Selected Product Display + You May Also Like / Similar Collection */}
+export function HangerShowcaseSection() {
+  const {
+    activeStyleCategory,
+    selectedRailOutfitId,
+    setSelectedRailOutfitId,
+  } = useStore();
+
+  const categoryProducts = React.useMemo(
+    () => getRailItemsForStyle(activeStyleCategory),
+    [activeStyleCategory],
+  );
+
+  const selectedOutfitProduct: Product = React.useMemo(() => {
+    if (selectedRailOutfitId) {
+      const foundAnywhere = PRODUCTS.find((p) => p.id === selectedRailOutfitId);
+      if (foundAnywhere) return foundAnywhere;
+    }
+    return categoryProducts[0] ?? PRODUCTS[0];
+  }, [categoryProducts, selectedRailOutfitId]);
+
+  return (
+    <section
+      aria-label="Selected hanger piece and similar collection"
+      className="border-b border-border/60"
+    >
       <SelectedProductShowcase
         key={selectedOutfitProduct.id}
         product={selectedOutfitProduct}
@@ -1236,6 +1263,6 @@ export function HeroRailSection() {
           setSelectedRailOutfitId(next.id);
         }}
       />
-    </div>
+    </section>
   );
 }

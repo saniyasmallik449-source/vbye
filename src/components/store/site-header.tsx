@@ -124,10 +124,24 @@ export function SiteHeader() {
                   <div className="flex flex-col gap-1 text-sm">
                     <button
                       type="button"
+                      onClick={() => scrollToSection("top")}
+                      className="rounded-lg px-3 py-2 text-left text-foreground/80 hover:bg-muted"
+                    >
+                      Smart Clothing Hanger
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => scrollToSection("runway")}
                       className="rounded-lg px-3 py-2 text-left text-foreground/80 hover:bg-muted"
                     >
                       Runway · Try the Look
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection("hanger-spotlight")}
+                      className="rounded-lg px-3 py-2 text-left text-foreground/80 hover:bg-muted"
+                    >
+                      Selected Hanger Piece
                     </button>
                     <button
                       type="button"
@@ -192,10 +206,10 @@ export function SiteHeader() {
           <span className="mx-1.5 h-3.5 w-px bg-border" aria-hidden="true" />
           <button
             type="button"
-            onClick={() => scrollToSection("collections")}
+            onClick={() => scrollToSection("top")}
             className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            Collections
+            Hanger
           </button>
           <button
             type="button"
@@ -203,6 +217,13 @@ export function SiteHeader() {
             className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             Runway
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollToSection("collections")}
+            className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Collections
           </button>
         </nav>
 
